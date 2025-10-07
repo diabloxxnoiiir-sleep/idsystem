@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>IDsystem(V1.0.0.0)</title>
+    
+
+  </head>
+    
+  <body>
+  <html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ID System</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f9f9f9; margin:20px; }
+    .container { max-width:800px; margin:auto; padding:20px; background:#fff; border-radius:10px; box-shadow:0 2px 8px rgba(0,0,0,0.2); }
+    h2 { text-align:center; }
+    input, button, textarea { width:100%; padding:10px; margin:5px 0; border:1px solid #ccc; border-radius:5px; }
+    button { background:#007bff; color:#fff; border:none; cursor:pointer; }
+    button:hover { background:#0056b3; }
+    #adminPage, #studentPage { display:none; }
+    .logout { background:#6c757d; margin-top:10px; }
+    .student-card { 
+      border:1px solid #ddd; border-radius:8px; padding:15px; margin:10px 0;
+      display:flex; align-items:flex-start; gap:15px; background:#fafafa;
+    }
+    .student-card img { width:100px; height:100px; object-fit:cover; border-radius:8px; border:1px solid #ccc; }
+    .student-details { flex:1; }
+    .student-details p { margin:3px 0; }
+    .student-actions { text-align:right; }
+    .student-actions button { background:#dc3545; }
+    #studentPhotoPreview img { max-width:150px; border:1px solid #ccc; border-radius:8px; }
+  </style>
+</head>
+<body>
+<div class="container" id="loginPage">
+  <h2>Login</h2>
+  <input type="text" id="username" placeholder="Username"/>
+  <input type="password" id="password" placeholder="Password"/>
+  <button onclick="login()">Login</button>
+</div>
+
+<div class="container" id="adminPage">
+  <h2>Admin Panel</h2>
+  <h3>Create Student Account</h3>
+  <input type="text" id="newStudentUser" placeholder="Student Username"/>
+  <input type="password" id="newStudentPass" placeholder="Student Password"/>
+  <button onclick="createStudent()">Create Student</button>
+  <h3>Registered Students</h3>
+  <div id="studentsList"></div>
+  <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<div class="container" id="studentPage">
+  <h2 id="studentWelcome"></h2>
+  <h3>Student Information</h3>
+  <input type="text" id="fullName" placeholder="Complete Name"/>
+  <input type="date" id="birthdate"/>
+  <input type="text" id="emergencyContact" placeholder="Emergency Contact Person"/>
+  <textarea id="address" placeholder="Address"></textarea>
+  <input type="text" id="contactNumber" placeholder="Contact Number"/>
+  
+  <h3>Upload ID Picture</h3>
+  <input type="file" id="studentPhoto"/>
+  <button onclick="saveStudentInfo()">Save Information</button>
+  <div id="studentPhotoPreview"></div>
+  <button class="logout" onclick="logout()">Logout</button>
+</div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { 
+    getFirestore, collection, addDoc, getDocs, query, where, updateDoc, doc, deleteDoc
+  } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyAx6QV5Y887ka65XCiNWJUZHPrIRcXu0Bs",
+    authDomain: "idsystem-796df.firebaseapp.com",
+    projectId: "idsystem-796df",
+    storageBucket: "idsystem-796df.appspot.com",
+    messagingSenderId: "551863239692",
+    appId: "1:551863239692:web:afb84549c3e056d7dfda29"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+
+  let currentStudentDocId = null;
+
+  async function login() {
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value.trim();
+
+    if (!username || !password) {
+      alert("Please enter username and password.");
+      return;
+    }
+
+    const q = query(
+      collection(db, "users"),
+      where("username", "==", username),
+      where("password", "==", password)
+    );
+
+    const querySnapshot = await getDocs(q);
+
+    if (!querySnapshot.empty) {
+      querySnapshot.forEach((d) => {
+        const user = d.data();
+        if (user.role === "admin") {
+          showAdmin();
+          loadStudents();
+        } else if (user.role === "student") {
+          currentStudentDocId = d.id;
+          showStudent(user);
+        }
+      });
+    } else {
+      alert("Invalid username or password!");
+    }
+  }
+
+  async function createStudent() {
+    const newUser = document.getElementById("newStudentUser").value.trim();
+    const newPass = document.getElementById("newStudentPass").value.trim();
+
+    if (newUser && newPass) {
+      await addDoc(collection(db, "users"), {
+        username: newUser,
+        password: newPass,
+        role: "student",
+        fullName: "",
+        birthdate: "",
+        emergencyContact: "",
+        address: "",
+        contactNumber: "",
+        photo: null
+      });
+      alert("✅ Student added!");
+      loadStudents();
+      document.getElementById("newStudentUser").value = "";
+      document.getElementById("newStudentPass").value = "";
+    } else {
+      alert("⚠️ Please enter username and password for the student.");
+    }
+  }
+
+  async function loadStudents() {
+    const q = query(collection(db, "users"), where("role", "==", "student"));
+    const querySnapshot = await getDocs(q);
+
+    let listHTML = "";
+    querySnapshot.forEach((d) => {
+      const student = d.data();
+      listHTML += `
+        <div class="student-card">
+          <img src="${student.photo ? student.photo : 'https://via.placeholder.com/100'}" alt="Student Photo"/>
+          <div class="student-details">
+            <p><strong>Username:</strong> ${student.username}</p>
+            <p><strong>Name:</strong> ${student.fullName || "-"}</p>
+            <p><strong>Birthdate:</strong> ${student.birthdate || "-"}</p>
+            <p><strong>Emergency:</strong> ${student.emergencyContact || "-"}</p>
+            <p><strong>Address:</strong> ${student.address || "-"}</p>
+            <p><strong>Contact:</strong> ${student.contactNumber || "-"}</p>
+          </div>
+          <div class="student-actions">
+            <button onclick="deleteStudent('${d.id}')">Delete</button>
+          </div>
+        </div>
+      `;
+    });
+
+    document.getElementById("studentsList").innerHTML = listHTML;
+  }
+
+  async function deleteStudent(studentId) {
+    if (confirm("Are you sure you want to delete this student?")) {
+      await deleteDoc(doc(db, "users", studentId));
+      alert("🗑️ Student deleted!");
+      loadStudents();
+    }
+  }
+
+  async function saveStudentInfo() {
+    if (!currentStudentDocId) return;
+
+    const fullName = document.getElementById("fullName").value.trim();
+    const birthdate = document.getElementById("birthdate").value;
+    const emergencyContact = document.getElementById("emergencyContact").value.trim();
+    const address = document.getElementById("address").value.trim();
+    const contactNumber = document.getElementById("contactNumber").value.trim();
+    const fileInput = document.getElementById("studentPhoto");
+
+    let photoBase64 = null;
+    if (fileInput.files.length > 0) {
+      const file = fileInput.files[0];
+      photoBase64 = await fileToBase64(file);
+    }
+
+    await updateDoc(doc(db, "users", currentStudentDocId), {
+      fullName,
+      birthdate,
+      emergencyContact,
+      address,
+      contactNumber,
+      ...(photoBase64 && { photo: photoBase64 })
+    });
+
+    alert("✅ Information saved!");
+    if (photoBase64) {
+      document.getElementById("studentPhotoPreview").innerHTML = 
+        `<p>Uploaded Photo:</p><img src="${photoBase64}"/>`;
+    }
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function logout() {
+    currentStudentDocId = null;
+    document.getElementById("loginPage").style.display = "block";
+    document.getElementById("adminPage").style.display = "none";
+    document.getElementById("studentPage").style.display = "none";
+    document.getElementById("username").value = "";
+    document.getElementById("password").value = "";
+  }
+
+  function showAdmin() {
+    document.getElementById("loginPage").style.display = "none";
+    document.getElementById("adminPage").style.display = "block";
+    document.getElementById("studentPage").style.display = "none";
+  }
+
+  function showStudent(user) {
+    document.getElementById("loginPage").style.display = "none";
+    document.getElementById("adminPage").style.display = "none";
+    document.getElementById("studentPage").style.display = "block";
+    document.getElementById("studentWelcome").innerText = "Welcome, " + user.username;
+
+    document.getElementById("fullName").value = user.fullName || "";
+    document.getElementById("birthdate").value = user.birthdate || "";
+    document.getElementById("emergencyContact").value = user.emergencyContact || "";
+    document.getElementById("address").value = user.address || "";
+    document.getElementById("contactNumber").value = user.contactNumber || "";
+    if (user.photo) {
+      document.getElementById("studentPhotoPreview").innerHTML = 
+        `<p>Uploaded Photo:</p><img src="${user.photo}"/>`;
+    }
+  }
+
+  window.login = login;
+  window.createStudent = createStudent;
+  window.saveStudentInfo = saveStudentInfo;
+  window.deleteStudent = deleteStudent;
+  window.logout = logout;
+</script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
